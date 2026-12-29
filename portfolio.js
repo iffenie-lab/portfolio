@@ -130,3 +130,75 @@ backToTop.addEventListener("click", () => {
   document.querySelector(".wordmark")?.focus({preventScroll:true});
   window.scrollTo({top:0,behavior:"auto"});
 });
+
+if (document.body.classList.contains('home-page')) {
+  const story = document.getElementById('story');
+  const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
+  let frame;
+  const stop = () => cancelAnimationFrame(frame);
+  for (const event of ['wheel', 'touchstart', 'pointerdown', 'keydown', 'popstate']) {
+    window.addEventListener(event, stop, {passive: true});
+  }
+  for (const link of document.querySelectorAll('a[href="#story"]')) {
+    link.addEventListener('click', event => {
+      if (!story || reducedMotion.matches || event.defaultPrevented ||
+          event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+      event.preventDefault();
+      stop();
+      const start = window.scrollY;
+      const distance = story.getBoundingClientRect().top;
+      const begin = performance.now();
+      if (location.hash !== '#story') history.pushState(null, '', '#story');
+      function move(now) {
+        const t = Math.min(1, Math.max(0, (now - begin) / 1200));
+        const eased = t * t * (3 - 2 * t);
+        window.scrollTo({top: start + distance * eased, behavior: 'instant'});
+        if (t < 1) frame = requestAnimationFrame(move);
+        else story.focus({preventScroll: true});
+      }
+      frame = requestAnimationFrame(move);
+    });
+  }
+}
+
+// Show feedback only when a visible image takes long enough to notice.
+(() => {
+  const timers = new WeakMap();
+  const clear = el => {
+    clearTimeout(timers.get(el));
+    el.classList.remove('image-pending');
+  };
+  function watch(el, source = el) {
+    clear(el);
+    if (source.complete) return;
+    const done = () => {
+      source.removeEventListener('load', done);
+      source.removeEventListener('error', done);
+      clear(el);
+    };
+    source.addEventListener('load', done);
+    source.addEventListener('error', done);
+    timers.set(el, setTimeout(() => {
+      if (!source.complete) el.classList.add('image-pending');
+    }, 180));
+  }
+  const visible = new IntersectionObserver(entries => {
+    for (const entry of entries) {
+      if (!entry.isIntersecting) continue;
+      visible.unobserve(entry.target);
+      watch(entry.target);
+    }
+  });
+  for (const img of document.images) {
+    if (img.closest('.project-viewer')) {
+      new MutationObserver(() => watch(img)).observe(img, {attributes:true, attributeFilter:['src']});
+    } else if (!img.complete) visible.observe(img);
+  }
+  for (const section of document.querySelectorAll('.hero, .fusion-story')) {
+    const match = getComputedStyle(section).backgroundImage.match(/^url\(["']?([^"')]+)/);
+    if (!match) continue;
+    const probe = new Image();
+    probe.src = match[1];
+    watch(section, probe);
+  }
+})();
